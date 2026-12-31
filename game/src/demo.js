@@ -1,8 +1,9 @@
 // demo.js — deterministic showcase scenes reached by URL hash
-// (#demo=cover, #demo=aim, #demo=sweep, #demo=summary). Each scene builds a
-// genuine match position through the same state the game plays with and
-// freezes it, so screenshots are real renders of real game states — the
-// brush, trail, stones and scoreboard are the game's own drawing.
+// (#demo=cover, #demo=aim, #demo=sweep, #demo=summary, plus #demo=levels and
+// #demo=challenge). Each scene builds a genuine game state through the same
+// code the game plays with and freezes it, so screenshots are real renders
+// of real states — menu, curlers, house cam, brush and scoreboard are the
+// game's own drawing.
 var HOF = typeof HOF !== 'undefined' ? HOF : {};
 
 HOF.Demo = (function buildDemo() {
@@ -53,26 +54,45 @@ HOF.Demo = (function buildDemo() {
     place(G, 'amber', S.hogFarX + 96, S.cy + 84, -1.1);    // corner guard
   }
 
+  // The cover is the title menu itself, over a contested house: mascots,
+  // mode select and the challenge ladder, exactly as a player first sees it.
   function coverScene(G) {
-    setMatchSituation(G, 4, 6, 4);
+    G.actions.goToTitle();
+    G.match.stones = [];
+    G.brushTrail = [];
     houseStones(G);
-    // Ruby's sixth stone is on its way, sweepers working, trail behind it.
-    var stone = place(G, 'ruby', 566, S.cy - 34, -0.4);
-    stone.delivered = true;
-    stone.vx = 210; stone.vy = 26; stone.curlDir = 1; stone.spin = 1.2;
-    G.phase = 'sliding';
-    G.sweeping = true;
-    G.activeStoneId = stone.id;
-    G.brush = { x: 612, y: S.cy - 16, tilt: 0.3 };
-    layBrushTrail(G, 330, 606, S.cy - 26, 16);
-    G.stoneTrail = [];
-    for (var i = 0; i <= 14; i++) {
-      var t = i / 14;
-      G.stoneTrail.push({ x: HOF.lerp(150, 560, t), y: S.cy - 52 + 20 * t * t });
-    }
-    G.shotLabel = 'RUBY · Draw behind the guard';
-    G.message = 'Ruby counting one. Sweepers are carrying the draw behind the centre guard…';
-    G.callout = { text: 'SWEEP!', color: '#7fd4c1', at: 900 };
+    G.screen = 'title';
+    G.phase = 'aim';
+    G.demoFrozen = true;
+    G.hoverId = 'start-challenge';
+    G.challenge.stars = {
+      'first-draw': 3, 'behind-the-guard': 2, 'clean-takeout': 3, 'freeze-frame': 1,
+    };
+    G.message = 'Welcome to the Aurora Rink. Pick a mode to begin.';
+  }
+
+  function levelsScene(G) {
+    coverScene(G);
+    G.screen = 'levels';
+    G.hoverId = 'level-4';
+    G.message = 'Draw to the Button: eight set pieces, three stars each. Pick a level.';
+  }
+
+  // A challenge level mid-aim: guard-and-draw, gold target rings on Amber.
+  function challengeScene(G) {
+    G.actions.startChallenge(4);
+    G.demoFrozen = true;
+    G.demoAim = true;
+    G.curlDir = -1;
+    G.weight = HOF.weightForSpeed(276);
+    var bend = P.expectedCurl(276, -1);
+    G.aimAngle = Math.atan2(-58 - bend * 0.92, 742 - S.hackX);
+    G.aimTarget = { x: 742, y: S.cy - 58 };
+    G.actions.updatePrediction();
+    G.shotLabel = 'RUBY · GUARD weight';
+    G.challenge.stars = {
+      'first-draw': 3, 'behind-the-guard': 2, 'clean-takeout': 3, 'freeze-frame': 1,
+    };
   }
 
   function aimScene(G) {
@@ -122,20 +142,24 @@ HOF.Demo = (function buildDemo() {
     G.lastStoneDrama = false;
   }
 
+  // The championship moment: Ruby steal two in the last end to win 8—6,
+  // confetti falling over the trophy celebration.
   function summaryScene(G) {
-    setMatchSituation(G, 5, 8, 8);
-    G.match.scores = { ruby: [2, 0, 3, 0, 2], amber: [0, 3, 1, 2, 0] };
+    setMatchSituation(G, 6, 8, 8);
+    G.match.scores = { ruby: [2, 0, 3, 0, 1, 2], amber: [0, 3, 1, 2, 0, 0] };
     G.match.hammer = 'amber';
+    G.match.finished = true;
+    G.match.winner = 'ruby';
     G.match.lastEndResult = {
-      end: 5, team: 'ruby', points: 2, blank: false, countingIds: [],
-      totals: { ruby: 7, amber: 6 },
+      end: 6, team: 'ruby', points: 2, blank: false, countingIds: [],
+      totals: { ruby: 8, amber: 6 },
     };
     place(G, 'ruby', S.teeX - 12, S.cy - 8, 0.7);
     place(G, 'ruby', S.teeX + 30, S.cy + 34, 1.8);
     place(G, 'amber', S.teeX + 58, S.cy - 40, -0.6);
     place(G, 'amber', S.hogFarX + 56, S.cy + 10, 0.3);
-    G.phase = 'summary';
-    G.message = 'End 5 complete. Ruby steal two and lead 7—6 into the final end.';
+    G.phase = 'matchEnd';
+    G.message = 'Ruby steal two in the final end and take the match 8—6.';
     G.shotLabel = '';
   }
 
@@ -150,6 +174,8 @@ HOF.Demo = (function buildDemo() {
     else if (name === 'aim') aimScene(G);
     else if (name === 'sweep') sweepScene(G);
     else if (name === 'summary') summaryScene(G);
+    else if (name === 'levels') levelsScene(G);
+    else if (name === 'challenge') challengeScene(G);
     else return false;
     return true;
   }

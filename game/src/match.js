@@ -1,17 +1,20 @@
 // match.js — match and end state: throw order, hammer, scoring, extra ends.
 // No rendering and no physics here; this module only knows the rules of a
-// curling match and whose stone it is.
+// curling match and whose stone it is. Challenge levels reuse the same state
+// with mode 'challenge': Ruby throws every stone, up to `stonesAllowed`.
 var HOF = typeof HOF !== 'undefined' ? HOF : {};
 
 HOF.Match = (function buildMatch() {
   var P = HOF.Physics;
 
-  // mode: 'ai' (player is Ruby, AI is Amber) or 'hotseat' (two humans).
+  // mode: 'ai' (player is Ruby, AI is Amber), 'hotseat' (two humans) or
+  // 'challenge' (set-piece levels, Ruby throws every stone).
   // difficulty: 'easy' | 'medium' | 'hard' (AI execution noise).
   function createMatch(mode, difficulty) {
     return {
       mode: mode,
       difficulty: difficulty || 'medium',
+      stonesAllowed: HOF.TUNING.stonesPerEnd, // challenge levels override
       end: 1,
       maxEnds: HOF.TUNING.endsPerMatch,
       extraEnd: false,
@@ -33,6 +36,9 @@ HOF.Match = (function buildMatch() {
   // The team without hammer throws first; teams then alternate, so the
   // hammer team's eighth stone is the last stone of the end.
   function currentThrower(match) {
+    if (match.mode === 'challenge') {
+      return match.thrown.ruby < match.stonesAllowed ? 'ruby' : null;
+    }
     var first = HOF.otherTeam(match.hammer);
     var totalThrown = match.thrown.ruby + match.thrown.amber;
     if (totalThrown >= HOF.TUNING.stonesPerEnd * 2) return null;
@@ -40,10 +46,16 @@ HOF.Match = (function buildMatch() {
   }
 
   function stonesRemaining(match, team) {
+    if (match.mode === 'challenge') {
+      return team === 'ruby' ? match.stonesAllowed - match.thrown.ruby : 0;
+    }
     return HOF.TUNING.stonesPerEnd - match.thrown[team];
   }
   function isEndComplete(match) { return currentThrower(match) === null; }
   function isLastStoneOfEnd(match) {
+    if (match.mode === 'challenge') {
+      return match.thrown.ruby === match.stonesAllowed - 1;
+    }
     return match.thrown.ruby + match.thrown.amber === HOF.TUNING.stonesPerEnd * 2 - 1;
   }
 

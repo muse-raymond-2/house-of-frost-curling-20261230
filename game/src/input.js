@@ -24,7 +24,10 @@ HOF.Input = (function buildInput() {
       canvas.style.cursor = hovered ? 'pointer' : 'crosshair';
       if (G.draggingMeter) {
         G.actions.setWeight(UI.weightForMeterY(point.y));
-      } else if (G.screen === 'game' && G.phase === 'aim' && !G.paused && !G.helpOpen) {
+      } else if (G.screen === 'game' && G.phase === 'aim' && !G.paused && !G.helpOpen &&
+          point.x < S.x + S.w && point.y > S.y && point.y < S.y + S.h) {
+        // Only aim while the pointer is over the ice — reaching for the
+        // DELIVER button or the meter must not swing the delivery line.
         G.actions.aimAtPoint(point.x, point.y);
       }
     });
@@ -78,6 +81,14 @@ HOF.Input = (function buildInput() {
       if (lower === 'm') { G.actions.toggleMute(); return; }
       if (G.screen !== 'game' || G.paused || G.helpOpen) {
         if (key === 'Enter' && G.phase === 'summary') G.actions.pressButton('next-end');
+        if (key === 'Escape' && G.screen === 'levels') G.actions.pressButton('back-title');
+        return;
+      }
+      if (key === 'Enter' && G.phase === 'challengeResult') {
+        var result = G.challenge.result;
+        var last = G.challenge.levelIndex + 1 >= HOF.Challenges.LEVELS.length;
+        G.actions.pressButton(result && result.pass && !last
+          ? 'challenge-next' : 'challenge-retry');
         return;
       }
       if (key === ' ') {

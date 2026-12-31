@@ -1,7 +1,7 @@
-// main.js — game state and flow: title, aiming, delivery, sweeping, shot
-// evaluation, end and match transitions, and the frame loop. Physics, rules,
-// AI, rendering, input and audio live in their own modules; this file wires
-// them together.
+// main.js — game state and flow: title menu, challenge ladder, aiming,
+// delivery, sweeping, shot evaluation, end and match transitions, and the
+// frame loop. Physics, rules, AI, rendering, input and audio live in their
+// own modules; this file wires them together.
 var HOF = typeof HOF !== 'undefined' ? HOF : {};
 
 (function startGame() {
@@ -12,9 +12,10 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
   var ctx = canvas.getContext('2d');
 
   var G = {
-    screen: 'title',            // 'title' | 'game'
-    phase: 'aim',               // 'aim' | 'sliding' | 'summary' | 'matchEnd'
+    screen: 'title',            // 'title' | 'levels' | 'game'
+    phase: 'aim',               // 'aim' | 'sliding' | 'summary' | 'matchEnd' | 'challengeResult'
     match: M.createMatch('ai', 'medium'),
+    challenge: { levelIndex: 0, result: null, stars: loadStars() },
     aimAngle: 0,
     aimTarget: { x: S.teeX, y: S.cy },
     weight: 0.42,
@@ -51,6 +52,22 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
   HOF.Game = G;
 
   // ---------------------------------------------------------- helpers
+  // Challenge stars persist between visits when storage is available; the
+  // game still runs from a bare file where it may not be.
+  function loadStars() {
+    try {
+      var raw = window.localStorage.getItem('house-of-frost-stars');
+      return raw ? JSON.parse(raw) : {};
+    } catch (err) { return {}; }
+  }
+  function saveStars() {
+    try {
+      window.localStorage.setItem('house-of-frost-stars', JSON.stringify(G.challenge.stars));
+    } catch (err) { /* storage unavailable: stars live for this session */ }
+  }
+  function challengeLevel() {
+    return HOF.Challenges.LEVELS[G.challenge.levelIndex];
+  }
   function thrower() { return M.currentThrower(G.match); }
   function isHumanTurn() {
     var team = thrower();
@@ -73,6 +90,12 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
   }
   function turnMessage() {
     var team = thrower();
+    if (G.match.mode === 'challenge') {
+      var level = challengeLevel();
+      var left = M.stonesRemaining(G.match, 'ruby');
+      return 'Level ' + (G.challenge.levelIndex + 1) + ' · ' + level.name + ': ' +
+        level.objective + ' (' + left + (left === 1 ? ' stone' : ' stones') + ' left)';
+    }
     if (!team) return positionSummary();
     var who = HOF.TEAMS[team].name;
     var stonesLeft = M.stonesRemaining(G.match, team);
@@ -108,6 +131,7 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
   // ---------------------------------------------------------- match flow
   function startMatch(mode, difficulty) {
     G.match = M.createMatch(mode, difficulty);
+    G.challenge.result = null;
     G.screen = 'game';
     G.phase = 'aim';
     G.paused = false;
@@ -129,9 +153,49 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
     G.paused = false;
     G.helpOpen = false;
     G.demoFrozen = false;
+    G.challenge.result = null;
     G.match = M.createMatch('ai', 'medium');
     placeAttractStones();
-    G.message = 'Welcome to the Aurora Rink. Pick a match to begin.';
+    G.message = 'Welcome to the Aurora Rink. Pick a mode to begin.';
+  }
+
+  function showLevels() {
+    G.screen = 'levels';
+    G.phase = 'aim';
+    G.paused = false;
+    G.helpOpen = false;
+    G.challenge.result = null;
+    G.match = M.createMatch('ai', 'medium');
+    placeAttractStones();
+    G.message = 'Draw to the Button: eight set pieces, three stars each. Pick a level.';
+  }
+
+  // Start a challenge level: preset position on the sheet, Ruby to throw
+  // every stone, objective judged after each shot.
+  function startChallenge(levelIndex) {
+    var level = HOF.Challenges.LEVELS[levelIndex];
+    G.challenge.levelIndex = levelIndex;
+    G.challenge.result = null;
+    G.match = M.createMatch('challenge', 'medium');
+    G.match.stonesAllowed = level.stones;
+    level.preset.forEach(function placePreset(spec, i) {
+      var stone = P.createStone(spec.team, spec.x, spec.y);
+      stone.role = spec.role;
+      stone.angle = 0.6 + i * 1.1;
+      G.match.stones.push(stone);
+    });
+    G.screen = 'game';
+    G.phase = 'aim';
+    G.paused = false;
+    G.helpOpen = false;
+    G.demoFrozen = false;
+    G.brushTrail = [];
+    G.stoneTrail = [];
+    G.callout = null;
+    G.aiTimer = 0;
+    resetAimForTurn();
+    G.message = 'Level ' + (levelIndex + 1) + ' · ' + level.name + ': ' + level.objective;
+    showCallout('LEVEL ' + (levelIndex + 1), '#7fd4c1');
   }
 
   // Decorative stones behind the title panel: a house worth looking at.
@@ -219,6 +283,11 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
     G.activeStoneId = null;
     G.aiShot = null;
 
+    if (G.match.mode === 'challenge') {
+      finishChallengeShot();
+      return;
+    }
+
     if (M.isEndComplete(G.match)) {
       var result = M.finishEnd(G.match);
       G.phase = 'summary';
@@ -241,6 +310,37 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
     G.aiTimer = 0;
     resetAimForTurn();
     G.message = turnMessage();
+  }
+
+  // Judge a challenge shot: passing ends the level at once (a stone to spare
+  // can lift the stars), running out of stones ends it the other way.
+  function finishChallengeShot() {
+    var level = challengeLevel();
+    var left = M.stonesRemaining(G.match, 'ruby');
+    var verdict = HOF.Challenges.evaluate(level, G.match.stones, left);
+    if (verdict.pass || left <= 0) {
+      G.challenge.result = verdict;
+      G.phase = 'challengeResult';
+      if (verdict.pass) {
+        var best = G.challenge.stars[level.id] || 0;
+        if (verdict.stars > best) {
+          G.challenge.stars[level.id] = verdict.stars;
+          saveStars();
+        }
+        HOF.Audio.scoreChime(verdict.stars);
+        showCallout('LEVEL CLEAR!', '#ffd34d');
+        G.message = level.name + ' clear — ' + verdict.headline;
+      } else {
+        HOF.Audio.blankTone();
+        showCallout('NOT THIS TIME', '#ff8b96');
+        G.message = level.name + ': ' + verdict.headline;
+      }
+      return;
+    }
+    G.phase = 'aim';
+    G.aiTimer = 0;
+    resetAimForTurn();
+    G.message = verdict.progress + '. ' + left + (left === 1 ? ' stone' : ' stones') + ' left.';
   }
 
   // Name what just happened, the way a commentator would: takeouts, draws to
@@ -315,6 +415,9 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
     isHumanTurn: isHumanTurn,
     updatePrediction: updatePrediction,
     deliverHumanShot: deliverHumanShot,
+    startChallenge: startChallenge,
+    showLevels: showLevels,
+    goToTitle: goToTitle,
 
     aimAtPoint: function aimAtPoint(x, y) {
       if (!isHumanTurn() || G.phase !== 'aim') return;
@@ -358,11 +461,23 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
 
     pressButton: function pressButton(id) {
       HOF.Audio.buttonClick();
+      var levelMatch = /^level-(\d+)$/.exec(id);
+      if (levelMatch) { startChallenge(Number(levelMatch[1])); return; }
       switch (id) {
         case 'start-easy': startMatch('ai', 'easy'); break;
         case 'start-medium': startMatch('ai', 'medium'); break;
         case 'start-hard': startMatch('ai', 'hard'); break;
         case 'start-hotseat': startMatch('hotseat', 'medium'); break;
+        case 'start-challenge': showLevels(); break;
+        case 'challenge-retry': startChallenge(G.challenge.levelIndex); break;
+        case 'challenge-next':
+          if (G.challenge.levelIndex + 1 < HOF.Challenges.LEVELS.length) {
+            startChallenge(G.challenge.levelIndex + 1);
+          } else {
+            showLevels();
+          }
+          break;
+        case 'challenge-levels': showLevels(); break;
         case 'deliver': deliverHumanShot(); break;
         case 'curl-up': G.actions.setCurl(-1); break;
         case 'curl-down': G.actions.setCurl(1); break;
@@ -374,10 +489,9 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
         case 'quit-title': goToTitle(); break;
         case 'back-title': goToTitle(); break;
         case 'new-match':
-          startMatch(G.match.mode, G.match.difficulty);
-          break;
         case 'play-again':
-          startMatch(G.match.mode, G.match.difficulty);
+          if (G.match.mode === 'challenge') startChallenge(G.challenge.levelIndex);
+          else startMatch(G.match.mode, G.match.difficulty);
           break;
         case 'next-end':
           if (G.match.finished) {
@@ -448,7 +562,8 @@ var HOF = typeof HOF !== 'undefined' ? HOF : {};
     G.brushTrail.forEach(function ageMark(mark) { mark.age += dt; });
     G.brushTrail = G.brushTrail.filter(function fresh(mark) { return mark.age < 2.4; });
 
-    G.lastStoneDrama = G.screen === 'game' && M.isLastStoneOfEnd(G.match) &&
+    G.lastStoneDrama = G.screen === 'game' && G.match.mode !== 'challenge' &&
+      M.isLastStoneOfEnd(G.match) &&
       (G.phase === 'aim' || G.phase === 'sliding') &&
       Math.abs(M.totalScore(G.match, 'ruby') - M.totalScore(G.match, 'amber')) <= 3;
 
