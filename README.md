@@ -8,7 +8,11 @@ A complete curling match in the browser, under the aurora. You skip the Ruby
 Reindeer against the Amber Lynx over six ends: eight stones a side, hammer to
 the team that lost the last end, blank ends keep hammer, and a tied match goes
 to an extra end. Counting stones wear a gold ring so the house always reads at
-a glance.
+a glance — and a broadcast **house cam** inset magnifies the house while you
+aim and sweep, so the counting stones are never in doubt. The curlers are on
+the ice with you: the thrower crouched in the hack, sweepers travelling with
+the stone and working the brush when you call for it, skips at the house
+calling the line.
 
 The ice is honest. Stones decelerate on pebbled ice, bend more as they slow,
 and collide elastically — takeouts, hit-and-rolls, raises and freezes all come
@@ -27,6 +31,12 @@ back line are out, and there is no undo — like the real sheet.
   is execution noise, so Easy misses lines that Hard makes. Its sweepers work
   on draws and guards.
 - **2 players, same keyboard** — hotseat, taking turns.
+- **Challenge: Draw to the Button** — eight set pieces with one or two stones
+  each and up to three stars per level (24 in all, kept between visits): draw
+  to the button, come around a centre guard, a clean takeout, a freeze against
+  the shot stone, guard-and-draw, a double takeout, hit-and-roll, and stealing
+  the end against guard and shot stone. Gold rings mark the target on the ice
+  and in the house cam; the side panel tracks the objective live.
 
 ## How to play
 
@@ -45,9 +55,12 @@ back line are out, and there is no undo — like the real sheet.
 Only the team with the stone closest to the button scores, one point per stone
 closer than the opponent's best. The scoreboard tracks the end, the score,
 hammer, and every end's result; the side panel shows stones remaining and the
-weight meter. Press H in game for the full rules, Esc to pause, M for sound.
+weight meter. End summaries and the championship celebration — confetti,
+trophy, mascots and the winning four with arms in the air — close out the
+match. Press H in game for the full rules, Esc to pause, M for sound.
 All sound — stone rumble, granite clicks, sweeping swish — is synthesized with
-WebAudio; all art is drawn in code. No network, no assets, no build step.
+WebAudio; all art, from the granite grain on the stones to the team mascots,
+is drawn in code. No network, no assets, no build step.
 
 ## Run it
 
